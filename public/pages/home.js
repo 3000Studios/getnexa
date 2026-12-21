@@ -1,32 +1,7 @@
-import { h, api, route, setSEO, AdSlot } from '../core.js';
+import { h, route, setSEO, AdSlot } from '../core.js';
 import { GAMES } from '../games/index.js';
 
-function LiveCounter() {
-  const el = h('span', { class: 'live-count' }, '...');
-  api('/api/stats/real-time').then(d => { el.textContent = Number(d.users || 0).toLocaleString(); }).catch(() => { el.textContent = '0'; });
-  return el;
-}
-
-function RecentWins() {
-  const scroll = h('div', { class: 'ticker-scroll' });
-  const content = h('span', { class: 'ticker-content' }, 'SYNCHRONIZING LIVE DATA...');
-  scroll.appendChild(content);
-
-  const update = () => {
-    api('/api/stats/real-time').then(data => {
-      if (!data.activity || !data.activity.length) return;
-      const parts = data.activity.map(a =>
-        `<span class="win-player">${a.username}</span> scored <span class="win-score">${Number(a.score).toLocaleString()}</span> in ${a.game_id}`
-      ).join('  •  ');
-      content.innerHTML = parts + '  •  ' + parts;
-    }).catch(() => {});
-  };
-  setInterval(update, 12000);
-  update();
-  return scroll;
-}
-
-const FEATURED_GAMES = GAMES.filter(g => g.new || ['neondrift', 'starblitz', 'chess', 'hextris', 'aviator', 'overdrive', 'slash-saber', 'candy-crush'].includes(g.id)).slice(0, 8);
+const FEATURED_GAMES = GAMES.filter(g => g.new || ['neondrift', 'starblitz', 'chess', 'hextris', 'aviator', 'overdrive', 'slash-saber', 'candy-match'].includes(g.id)).slice(0, 8);
 
 const GAME_COLORS = [
   ['#1a0a3a', '#0a0a2a'],
@@ -38,12 +13,21 @@ const GAME_COLORS = [
 ];
 const GLOW_COLORS = ['#7c3aed', '#00e5ff', '#10b981', '#f59e0b', '#ef4444', '#a855f7'];
 
+/* Cache the preview-video list once per page load instead of fetching per card. */
+let _homeVideosPromise = null;
+function getHomeVideos() {
+  if (!_homeVideosPromise) {
+    _homeVideosPromise = fetch('/Videos/videos.json').then(r => r.json()).catch(() => []);
+  }
+  return _homeVideosPromise;
+}
+
 function GameCardHome(game, index) {
   const [c1, c2] = GAME_COLORS[index % GAME_COLORS.length];
   const glow = GLOW_COLORS[index % GLOW_COLORS.length];
   const video = document.createElement('video');
   video.className = 'game-card-video'; video.muted = true; video.loop = true; video.playsInline = true;
-  fetch('/Videos/videos.json').then(r => r.json()).then(v => { video.src = '/Videos/' + v[Math.floor(Math.random() * v.length)]; }).catch(() => {});
+  getHomeVideos().then(v => { if (v.length) video.src = '/Videos/' + v[Math.floor(Math.random() * v.length)]; }).catch(() => {});
 
   const badge = game.new ? h('div', { class: 'game-card-badge new' }, 'NEW')
     : game.multiplayer ? h('div', { class: 'game-card-badge mp' }, 'MULTIPLAYER')
@@ -70,18 +54,90 @@ function GameCardHome(game, index) {
   return card;
 }
 
+/* ── THUNDERDOME promo — studio spotlight / ad preview ─────────────────────
+   Honest framing: the game is in closed beta on Android. No public download,
+   no store ratings/reviews exist, so none are claimed. All claims below are
+   mirrored from the game's official site (thunderdome.store). */
+const TD_URL = 'https://thunderdome.store';
+
+function ThunderdomePromo() {
+  const video = document.createElement('video');
+  video.className = 'td-video';
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.autoplay = true;
+  video.preload = 'metadata';
+  video.poster = '/thunderdome/td-poster.jpg';
+  video.setAttribute('aria-label', 'Thunderdome cinematic trailer preview');
+  const srcWebm = document.createElement('source');
+  srcWebm.src = '/thunderdome/td-preview.webm'; srcWebm.type = 'video/webm';
+  const srcMp4 = document.createElement('source');
+  srcMp4.src = '/thunderdome/td-preview.mp4'; srcMp4.type = 'video/mp4';
+  video.appendChild(srcWebm); video.appendChild(srcMp4);
+
+  /* Only burn bandwidth/CPU while the preview is on screen. */
+  if (typeof IntersectionObserver !== 'undefined') {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) video.play().catch(() => {});
+        else video.pause();
+      });
+    }, { threshold: 0.25 });
+    io.observe(video);
+  }
+
+  return h('section', { class: 'td-promo', 'aria-label': 'Thunderdome — a 3000 Studios game' },
+    h('div', { class: 'container td-promo-inner' },
+      h('div', { class: 'td-copy' },
+        h('div', { class: 'td-tag' }, 'Studio Spotlight · Ad Preview'),
+        h('div', { class: 'td-brandrow' },
+          h('img', { src: '/thunderdome/td-icon.webp', alt: 'Thunderdome helmet icon', class: 'td-icon', width: '72', height: '72', loading: 'lazy' }),
+          h('div', {},
+            h('div', { class: 'eyebrow', style: 'margin-bottom:6px;' }, 'From 3000 Studios'),
+            h('h2', { class: 'td-title' }, 'THUNDERDOME')
+          )
+        ),
+        h('p', { class: 'td-sub' },
+          'Aerial combat over a dying world. A 24-boss roster, real-time multiplayer dogfights, and one dome with no mercy — the flagship Android game from the studio behind Nexa Arcade.'
+        ),
+        h('div', { class: 'td-status' }, '● Closed Beta — Now Boarding'),
+        h('ul', { class: 'td-points' },
+          h('li', {}, '🎯 24 bosses across four threat tiers'),
+          h('li', {}, '👥 Real-time multiplayer battles'),
+          h('li', {}, '🎁 Beta testers get a free 1-year season pass at launch')
+        ),
+        h('div', { class: 'td-ctas' },
+          h('a', { href: TD_URL, target: '_blank', rel: 'noopener', class: 'btn btn-primary btn-lg' }, 'Claim Your Beta Spot →'),
+          h('a', { href: TD_URL, target: '_blank', rel: 'noopener', class: 'btn btn-lg' }, 'Watch the Trailer')
+        ),
+        h('p', { class: 'td-fineprint' },
+          'Thunderdome is in closed beta testing on Android — there is no public download yet. Beta sign-up and the official trailer live at thunderdome.store.'
+        )
+      ),
+      h('div', { class: 'td-stage' },
+        h('div', { class: 'td-phone' },
+          h('div', { class: 'td-notch', 'aria-hidden': 'true' }),
+          video,
+          h('div', { class: 'td-phone-caption' }, 'Official cinematic preview — sound on at thunderdome.store')
+        )
+      )
+    )
+  );
+}
+
 export function HomePage() {
   setSEO({
     title: 'NEXA ARCADE — Free Browser Games',
-    description: 'Play 50+ free browser games with live leaderboards, real-time multiplayer, and paid tournaments. No downloads. Instant play.',
+    description: 'Play 58 free browser games with live leaderboards, real-time multiplayer, and tournaments. No downloads. Instant play.',
     extra: { potentialAction: { '@type': 'PlayAction', target: 'https://getnexa.space/games' } }
   });
 
   const featureItems = [
-    ['⚡', 'Zero-Latency Gaming'],
+    ['⚡', 'Fast Edge Network'],
     ['🏆', 'Live Tournaments'],
     ['🌍', 'Global Leaderboards'],
-    ['🎮', '50+ Games'],
+    ['🎮', '58 Games'],
     ['🛡️', 'Anti-Cheat Protection'],
     ['💰', 'Free to Play'],
     ['📱', 'Mobile Ready'],
@@ -100,12 +156,11 @@ export function HomePage() {
       h('div', { class: 'hero-glow', 'aria-hidden': 'true' }),
       h('div', { class: 'container' },
         h('div', { class: 'hero-badge reveal-text' },
-          h('span', { class: 'pulse-dot' }),
-          ' LIVE — ', LiveCounter(), ' OPERATIVES ACTIVE'
+          '⚡ INSTANT PLAY — NO DOWNLOADS'
         ),
         h('h1', { class: 'hero-title reveal-text' }, 'NEXA'),
         h('p', { class: 'hero-sub reveal-text' },
-          '50+ free browser games. Real leaderboards. Live multiplayer. No downloads, no lag — just play.'
+          '58 free browser games. Real leaderboards. Live multiplayer. No downloads, no installs — just play.'
         ),
         h('div', { class: 'hero-btns reveal-text' },
           h('button', { onClick: () => route('/games'), class: 'btn btn-primary btn-lg' }, '🎮 Play Now — Free'),
@@ -113,7 +168,7 @@ export function HomePage() {
         ),
         h('div', { class: 'hero-stats reveal-text' },
           h('div', {},
-            h('div', { class: 'stat-num' }, '50+'),
+            h('div', { class: 'stat-num' }, '58'),
             h('div', { class: 'stat-label' }, 'Games Available')
           ),
           h('div', {},
@@ -121,24 +176,19 @@ export function HomePage() {
             h('div', { class: 'stat-label' }, 'Free to Play')
           ),
           h('div', {},
-            h('div', { class: 'stat-num' }, '0ms'),
-            h('div', { class: 'stat-label' }, 'Download Required')
+            h('div', { class: 'stat-num' }, '0'),
+            h('div', { class: 'stat-label' }, 'Downloads Required')
           ),
           h('div', {},
-            h('div', { class: 'stat-num' }, '24/7'),
-            h('div', { class: 'stat-label' }, 'Live Tournaments')
+            h('div', { class: 'stat-num' }, '2P'),
+            h('div', { class: 'stat-label' }, 'Real-Time Multiplayer')
           )
         )
       )
     ),
 
-    /* ── TICKER ── */
-    h('div', { class: 'live-ticker', 'aria-live': 'polite', 'aria-label': 'Recent player activity' },
-      h('div', { class: 'ticker-inner container' },
-        h('div', { class: 'ticker-label' }, '⚡ LIVE OPS'),
-        RecentWins()
-      )
-    ),
+    /* ── THUNDERDOME PROMO (main-screen studio spotlight) ── */
+    ThunderdomePromo(),
 
     /* ── FEATURE STRIP ── */
     h('div', { class: 'feature-strip', 'aria-hidden': 'true' },
@@ -151,13 +201,13 @@ export function HomePage() {
         h('div', { class: 'section-head' },
           h('div', { class: 'eyebrow' }, 'Featured'),
           h('h2', {}, 'Top Operations'),
-          h('p', {}, 'The highest-rated missions on the grid right now.')
+          h('p', {}, 'Hand-picked missions from the Nexa catalog — new drops and multiplayer favorites first.')
         ),
         h('div', { class: 'games-grid' },
           ...FEATURED_GAMES.map((g, i) => GameCardHome(g, i))
         ),
         h('div', { style: 'text-align:center;margin-top:48px;' },
-          h('button', { onClick: () => route('/games'), class: 'btn btn-lg' }, 'Browse All 50+ Games →')
+          h('button', { onClick: () => route('/games'), class: 'btn btn-lg' }, 'Browse All 58 Games →')
         )
       )
     ),
@@ -176,13 +226,13 @@ export function HomePage() {
         h('div', { class: 'feature-grid' },
           h('div', { class: 'feature-card reveal-card' },
             h('span', { class: 'feature-icon' }, '⚡'),
-            h('h3', {}, 'Zero-Latency Engine'),
-            h('p', {}, 'Powered by Cloudflare\'s edge network with 200+ global locations. Sub-5ms input latency — your reaction time is the only bottleneck.')
+            h('h3', {}, 'Edge-Powered Engine'),
+            h('p', {}, 'Served from Cloudflare\'s global edge network, close to wherever you play. Games load fast and controls respond instantly — your reaction time is the only bottleneck.')
           ),
           h('div', { class: 'feature-card reveal-card' },
             h('span', { class: 'feature-icon' }, '🏆'),
             h('h3', {}, 'Live Tournaments'),
-            h('p', {}, 'Compete in daily and weekly tournaments with real prize pools. Enter free or stake coins for higher rewards.')
+            h('p', {}, 'Compete in daily and weekly tournaments for coins, cosmetics, and leaderboard glory. Enter free or stake coins for bigger coin rewards.')
           ),
           h('div', { class: 'feature-card reveal-card' },
             h('span', { class: 'feature-icon' }, '🌍'),
@@ -218,12 +268,12 @@ export function HomePage() {
         ),
         h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;' },
           ...[
-            { emoji: '🚀', label: 'Action & Arcade', count: '12 games', desc: 'Fast reflexes, intense action', cat: 'action' },
-            { emoji: '🧩', label: 'Puzzle & Strategy', count: '14 games', desc: 'Brain-bending challenges', cat: 'puzzle' },
-            { emoji: '🏎️', label: 'Racing & Speed', count: '4 games', desc: 'High-speed thrills', cat: 'racing' },
-            { emoji: '🃏', label: 'Card & Board', count: '8 games', desc: 'Classic tabletop action', cat: 'card' },
-            { emoji: '⌨️', label: 'Typing & Word', count: '6 games', desc: 'Test your vocabulary', cat: 'word' },
-            { emoji: '⚔️', label: 'Strategy & RPG', count: '5 games', desc: 'Tactical battles', cat: 'strategy' },
+            { emoji: '🚀', label: 'Action & Arcade', count: '14 games', desc: 'Fast reflexes, intense action', cat: 'action' },
+            { emoji: '🧩', label: 'Puzzle & Strategy', count: '21 games', desc: 'Brain-bending challenges', cat: 'puzzle' },
+            { emoji: '🏎️', label: 'Racing & Speed', count: '10 games', desc: 'High-speed thrills', cat: 'racing' },
+            { emoji: '🃏', label: 'Card & Board', count: '10 games', desc: 'Classic tabletop action', cat: 'card' },
+            { emoji: '⌨️', label: 'Typing & Word', count: '10 games', desc: 'Test your vocabulary', cat: 'word' },
+            { emoji: '⚔️', label: 'Strategy & RPG', count: '12 games', desc: 'Tactical battles', cat: 'strategy' },
           ].map(({ emoji, label, count, desc, cat }) =>
             h('div', {
               class: 'feature-card reveal-card',
