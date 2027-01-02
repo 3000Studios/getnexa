@@ -23,11 +23,11 @@
     "node": ">=20"
   },
   "dependencies": {
-    "hono": "^4.13.2"
+    "hono": "^4.13.26"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
     "typescript": "^5.7.3",
-    "wrangler": "^4.123.0"
+    "wrangler": "^4.177.0"
   }
 }
